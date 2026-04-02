@@ -7,6 +7,7 @@ import sys
 
 # Column name constants
 FG_MLBAMID_COL = "MLBAMID"
+FG_NAME_COL = "NameASCII"
 FG_DOLLARS_COL = "Dollars"
 FG_TEAM_COL = "Team"
 FG_POS_COL = "POS"
@@ -60,6 +61,11 @@ def parse_args():
         "--dry-run",
         action="store_true",
         help="Validate inputs and show counts without writing output file.",
+    )
+    parser.add_argument(
+        "--output-issues",
+        choices=["nomatch", "incomplete", "all"],
+        help="Write unmatched/incomplete records to CSV: nomatch, incomplete, or both (all).",
     )
 
     return parser.parse_args()
@@ -129,7 +135,7 @@ def load_fangraphs_rows(files, args):
             reader = csv.DictReader(f)
             headers = [h.strip() for h in reader.fieldnames or []]
 
-            required = {FG_MLBAMID_COL, FG_DOLLARS_COL, FG_TEAM_COL, FG_POS_COL}
+            required = {FG_MLBAMID_COL, FG_DOLLARS_COL, FG_TEAM_COL, FG_POS_COL, FG_NAME_COL}
             if not required.issubset(set(headers)):
                 missing = required - set(headers)
                 raise ValueError(f"Fangraphs CSV '{path.name}' missing required columns: {', '.join(sorted(missing))}")
@@ -150,6 +156,7 @@ def load_fangraphs_rows(files, args):
                     FG_DOLLARS_COL: dollars,
                     FG_TEAM_COL: row.get(FG_TEAM_COL, "").strip(),
                     FG_POS_COL: row.get(FG_POS_COL, "").strip(),
+                    FG_NAME_COL: row.get(FG_NAME_COL, "").strip(),
                 }
                 rows.append(sg)
 
@@ -159,6 +166,8 @@ def load_fangraphs_rows(files, args):
 def merge_rows(fg_rows, id_map, args):
     merged = []
     seen = set()
+    no_match_rows = []
+    incomplete_rows = []
     stats = {"total_fg_rows": len(fg_rows), "no_match": 0, "incomplete_match": 0, "duplicates": 0, "success": 0}
 
     for row in fg_rows:
@@ -167,6 +176,7 @@ def merge_rows(fg_rows, id_map, args):
         if not match:
             stats["no_match"] += 1
             print_verbose(args, f"No player map entry for {FG_MLBAMID_COL} '{key}'.")
+            no_match_rows.append(row)
             continue
 
         yahooid = match.get(ID_YAHOOID_COL, "").strip()
@@ -174,6 +184,7 @@ def merge_rows(fg_rows, id_map, args):
         if yahooid == "" or yahooname == "":
             stats["incomplete_match"] += 1
             print_verbose(args, f"Incomplete Player ID map entry for {FG_MLBAMID_COL} '{key}'.")
+            incomplete_rows.append(row)
             continue
 
         output_row = {
@@ -194,7 +205,41 @@ def merge_rows(fg_rows, id_map, args):
         stats["success"] += 1
         merged.append(output_row)
 
-    return merged, stats
+    return merged, stats, {"no_match": no_match_rows, "incomplete": incomplete_rows}
+
+
+def write_rejection_csv(rejected_rows, issue_type, outdir):
+    """Write rejected rows to CSV file with debugging info.
+    
+    Args:
+        rejected_rows: List of rejected row dicts from Fangraphs
+        issue_type: 'nomatch' or 'incomplete'
+        outdir: Path to output directory
+    """
+    if not rejected_rows:
+        return
+    
+    timestamp = get_timestamp()
+    filename = f"{issue_type}-{timestamp}.csv"
+    filepath = outdir / filename
+    
+    # Extract subset of fields: Name (if available), MLBAMID, Team, POS
+    output_rows = []
+    for row in rejected_rows:
+        output_rows.append({
+            FG_NAME_COL: row.get(FG_NAME_COL, ""),
+            FG_MLBAMID_COL: row.get(FG_MLBAMID_COL, ""),
+            FG_TEAM_COL: row.get(FG_TEAM_COL, ""),
+            FG_POS_COL: row.get(FG_POS_COL, ""),
+        })
+    
+    with filepath.open("w", encoding="utf-8", newline="") as f:
+        if output_rows:
+            writer = csv.DictWriter(f, fieldnames=[FG_NAME_COL, FG_MLBAMID_COL, FG_TEAM_COL, FG_POS_COL])
+            writer.writeheader()
+            writer.writerows(output_rows)
+    
+    print(f"Wrote {len(output_rows)} {issue_type} records to {filepath}")
 
 
 def main():
@@ -227,10 +272,18 @@ def main():
     print_verbose(args, f"Loaded {len(fg_rows)} rows from Fangraphs CSVs.")
 
     print_verbose(args, "Merging rows...")
-    merged, stats = merge_rows(fg_rows, id_map, args)
+    merged, stats, rejections = merge_rows(fg_rows, id_map, args)
 
     if args.verbose:
         print(f"Merge summary: {stats['success']} success, {stats['no_match']} no match, {stats['incomplete_match']} incomplete, {stats['duplicates']} duplicates.", file=sys.stderr)
+
+    # Handle --output-issues flag
+    if args.output_issues and not args.dry_run:
+        outdir.mkdir(parents=True, exist_ok=True)
+        if args.output_issues in ["nomatch", "all"]:
+            write_rejection_csv(rejections["no_match"], "nomatch", outdir)
+        if args.output_issues in ["incomplete", "all"]:
+            write_rejection_csv(rejections["incomplete"], "incomplete", outdir)
 
     if args.dry_run:
         print(f"Dry run: Would write {len(merged)} rows to {outdir / outname}")
