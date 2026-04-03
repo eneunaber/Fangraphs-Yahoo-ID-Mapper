@@ -1,4 +1,4 @@
-# Fangraphs Auction Calculator to Yahoo ID Mapper
+# Fangraphs Yahoo ID Mapper
 
 Small command-line tool that merges Fangraphs auction calculator CSV exports with a player ID map and writes the result to JSON for downstream Yahoo-focused workflows.
 

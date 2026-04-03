@@ -18,7 +18,7 @@ ID_MLBAMID_COL = "MLBAMID"
 ID_YAHOOID_COL = "YAHOOID"
 ID_YAHOONAME_COL = "YAHOONAME"
 DEFAULT_OUTPUT_DIR = "export"
-PACKAGE_NAME = "fangraphs-auction-calculator-to-yahoo-id-mapper"
+PACKAGE_NAME = "fangraphs-yahoo-id-mapper"
 
 
 def get_timestamp():

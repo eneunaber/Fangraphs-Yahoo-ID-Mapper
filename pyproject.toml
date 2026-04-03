@@ -3,7 +3,7 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "fangraphs-auction-calculator-to-yahoo-id-mapper"
+name = "fangraphs-yahoo-id-mapper"
 version = "0.1.0"
 description = "Merge Fangraphs auction calculator CSV exports with a Yahoo player ID map."
 readme = "README.md"
