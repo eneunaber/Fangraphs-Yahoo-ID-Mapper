@@ -1,9 +1,11 @@
 import argparse
 import csv
+from importlib.metadata import PackageNotFoundError, version
 import json
 from datetime import datetime
 from pathlib import Path
 import sys
+from typing import Sequence
 
 # Column name constants
 FG_MLBAMID_COL = "MLBAMID"
@@ -15,10 +17,19 @@ ID_MLBID_COL = "MLBID"
 ID_MLBAMID_COL = "MLBAMID"
 ID_YAHOOID_COL = "YAHOOID"
 ID_YAHOONAME_COL = "YAHOONAME"
+DEFAULT_OUTPUT_DIR = "export"
+PACKAGE_NAME = "fangraphs-auction-calculator-to-yahoo-id-mapper"
 
 
 def get_timestamp():
     return datetime.now().strftime("%Y%m%d%H%M%S")
+
+
+def get_version():
+    try:
+        return version(PACKAGE_NAME)
+    except PackageNotFoundError:
+        return "0+local"
 
 
 def print_verbose(args, message):
@@ -26,7 +37,7 @@ def print_verbose(args, message):
         print(message, file=sys.stderr)
 
 
-def parse_args():
+def parse_args(argv: Sequence[str] | None = None):
     parser = argparse.ArgumentParser(
         description="Merge Fangraphs CSV files and Player ID Map into JSON output."
     )
@@ -45,12 +56,12 @@ def parse_args():
     parser.add_argument(
         "--outname",
         default=None,
-        help="Output JSON filename (no path). Default: facIdMapper-{timestamp}-.json.",
+        help="Output JSON filename (no path). Default: facIdMapper-{timestamp}.json.",
     )
     parser.add_argument(
         "--outdir",
         default=None,
-        help="Output folder path. Default: ./export relative to the script location.",
+        help="Output folder path. Default: ./export relative to the current working directory.",
     )
     parser.add_argument(
         "--verbose",
@@ -67,8 +78,13 @@ def parse_args():
         choices=["nomatch", "incomplete", "all"],
         help="Write unmatched/incomplete records to CSV: nomatch, incomplete, or both (all).",
     )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {get_version()}",
+    )
 
-    return parser.parse_args()
+    return parser.parse_args(argv)
 
 
 def normalize_mlbamid(value):
@@ -242,13 +258,11 @@ def write_rejection_csv(rejected_rows, issue_type, outdir):
     print(f"Wrote {len(output_rows)} {issue_type} records to {filepath}")
 
 
-def main():
-    args = parse_args()
-
+def resolve_output_settings(args):
     # Generate output filename
     outname = (args.outname or "").strip()
     if outname == "":
-        outname = f"facIdMapper-{get_timestamp()}-.json"
+        outname = f"facIdMapper-{get_timestamp()}.json"
 
     # Validate filename has no path components
     if "/" in outname or "\\" in outname:
@@ -261,7 +275,14 @@ def main():
     if args.outdir:
         outdir = Path(args.outdir)
     else:
-        outdir = Path(__file__).resolve().parent / "export"
+        outdir = Path.cwd() / DEFAULT_OUTPUT_DIR
+
+    return outdir, outname
+
+
+def main(argv: Sequence[str] | None = None):
+    args = parse_args(argv)
+    outdir, outname = resolve_output_settings(args)
 
     print_verbose(args, f"Loading Player ID map from {args.idmap}...")
     id_map = load_id_map(args.idmap, args)
@@ -287,7 +308,7 @@ def main():
 
     if args.dry_run:
         print(f"Dry run: Would write {len(merged)} rows to {outdir / outname}")
-        return
+        return 0
 
     # Create output directory and write file
     outdir.mkdir(parents=True, exist_ok=True)
@@ -296,7 +317,16 @@ def main():
         json.dump(merged, f, ensure_ascii=False, indent=2)
 
     print(f"Wrote {len(merged)} rows to {output_path}")
+    return 0
+
+
+def run(argv: Sequence[str] | None = None):
+    try:
+        return main(argv)
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run())

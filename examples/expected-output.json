@@ -1,0 +1,16 @@
+[
+  {
+    "YAHOOID": "9001",
+    "Dollars": 20,
+    "YAHOONAME": "Player A",
+    "Team": "ATL",
+    "Position": "1B"
+  },
+  {
+    "YAHOOID": "9003",
+    "Dollars": 7,
+    "YAHOONAME": "Player C",
+    "Team": "SEA",
+    "Position": "OF"
+  }
+]
